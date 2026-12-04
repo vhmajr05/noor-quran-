@@ -308,4 +308,92 @@ addEventListener('hashchange',route);
  RL=r;if(r.length&&!r.some(e=>e.identifier===cfg.rec)&&!EA.some(([f])=>'ea:'+f===cfg.rec)&&!cfg.rec.startsWith('mq:'))cfg.rec=r[0].identifier;
  fillRec();if(!window.NOOR_NO_EA)loadMQ().then(l=>{MQL=l;fillRec()}).catch(()=>{});
  route();navigator.storage?.persist?.().catch(()=>{});if('serviceWorker'in navigator&&!window.Capacitor)navigator.serviceWorker.register('sw.js').catch(()=>{});})();
-</script></body></html>
+</script><section id="nq-backup" class="card" hidden style="max-width:728px;margin:0 auto 1rem">
+ <h3 class="sec">Sauvegarde</h3>
+ <p class="mute">Réglages, favoris, marque-pages, progression et textes hors ligne. Les fichiers audio ne sont pas inclus.</p>
+ <button type="button" id="nq-export">Exporter</button>
+ <button type="button" id="nq-import">Importer</button>
+ <input type="file" id="nq-file" accept=".json,application/json" hidden>
+ <p id="nq-msg" class="mute" role="status"></p>
+</section>
+<script type="module">
+const el = (id) => document.getElementById(id);
+const msg = (text) => { el('nq-msg').textContent = text; };
+const show = () => { el('nq-backup').hidden = !location.hash.startsWith('#/settings'); };
+addEventListener('hashchange', show);
+show();
+
+function openDb() {
+  return new Promise((ok, ko) => {
+    const r = indexedDB.open('noor', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => ko(r.error);
+  });
+}
+
+async function run(store, mode, action) {
+  const db = await openDb();
+  try {
+    return await new Promise((ok, ko) => {
+      const t = db.transaction(store, mode);
+      const q = action(t.objectStore(store));
+      t.oncomplete = () => ok(q.result);
+      t.onerror = t.onabort = () => ko(t.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+const storage = {
+  getLocal: (k) => localStorage.getItem(k),
+  setLocal: (k, v) => localStorage.setItem(k, v),
+  removeLocal: (k) => localStorage.removeItem(k),
+  idbKeys: (s) => run(s, 'readonly', (o) => o.getAllKeys()).then((keys) => keys.map(String)),
+  idbGet: (s, k) => run(s, 'readonly', (o) => o.get(k)),
+  idbSet: (s, k, v) => run(s, 'readwrite', (o) => o.put(v, k)),
+  idbDelete: (s, k) => run(s, 'readwrite', (o) => o.delete(k)),
+};
+
+el('nq-export').addEventListener('click', async () => {
+  if (window.Capacitor?.isNativePlatform?.()) {
+    msg('Export pas encore disponible dans l’application Android. Utilisez la version web.');
+    return;
+  }
+  try {
+    const { buildBackup } = await import('./src/core/backup.js');
+    const doc = await buildBackup(storage);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }));
+    a.download = 'noor-quran-' + doc.exportedAt.slice(0, 10) + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    msg('Sauvegarde créée : vérifiez vos téléchargements.');
+  } catch (e) {
+    msg('Export impossible : ' + e.message);
+  }
+});
+
+el('nq-import').addEventListener('click', () => el('nq-file').click());
+
+el('nq-file').addEventListener('change', async (event) => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    const { restoreBackup, validateBackup } = await import('./src/core/backup.js');
+    const doc = JSON.parse(await file.text());
+    const check = validateBackup(doc);
+    if (!check.ok) throw new Error(check.errors.join(' '));
+    // Un fichier sans données effacerait tout en mode « replace ».
+    if (!doc.localStorage || !doc.indexeddb) throw new Error('fichier incomplet.');
+    if (!confirm('Remplacer les données actuelles par cette sauvegarde ?')) return;
+    window.stopAll?.();
+    await restoreBackup(doc, storage, { mode: 'replace' });
+    location.reload();
+  } catch (e) {
+    msg('Import impossible : ' + e.message);
+  }
+});
+</script ></body></html>
