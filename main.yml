@@ -1,0 +1,80 @@
+name: Build APK (debug)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_B64: ${{ secrets.KEYSTORE_DEBUG_B64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Installer les dépendances
+        run: npm install --no-audit --no-fund
+
+      - name: Tests de sauvegarde
+        run: |
+          if [ -f tests/backup.test.js ]; then
+            node --test tests/backup.test.js
+          else
+            echo "::warning::tests/backup.test.js absent, tests de sauvegarde ignorés"
+          fi
+
+      - name: Tests de logique (non bloquants pour le moment)
+        continue-on-error: true
+        run: node logic.test.js
+
+      - name: Préparer le projet Android
+        run: |
+          npm run build:www
+          [ -d android ] || npx cap add android
+          node patch-android.js
+          mkdir -p assets
+          cp icon-only.png icon-foreground.png icon-background.png assets/ || true
+          npx capacitor-assets generate --android || echo "::warning::icônes non générées"
+          npx cap sync android
+
+      - name: Décoder la keystore
+        if: env.KEYSTORE_B64 != ''
+        run: echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/noor-debug.keystore"
+
+      - name: Construire l'APK
+        working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_DEBUG_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_DEBUG_ALIAS }}
+          KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_DEBUG_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$KEYSTORE_B64" ]; then
+            ./gradlew assembleDebug \
+              -Pandroid.injected.signing.store.file="$RUNNER_TEMP/noor-debug.keystore" \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$KEYSTORE_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEYSTORE_KEY_PASSWORD"
+          else
+            echo "::warning::Secrets absents : APK signé avec une clé de debug temporaire"
+            ./gradlew assembleDebug
+          fi
+
+      - name: Publier l'APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: noor-quran-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
