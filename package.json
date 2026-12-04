@@ -4,7 +4,7 @@
  "private": true,
  "description": "Noor Quran - PWA + Android (Capacitor)",
  "scripts": {
-  "test": "node logic.test.js",
+  "test": "node logic.test.js && node--test tests/backup.test.js",
   "build:www": "node build-www.js",
   "icons": "capacitor-assets generate --android",
   "android:add": "cap add android",
