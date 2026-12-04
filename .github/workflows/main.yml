@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       KEYSTORE_B64: ${{ secrets.KEYSTORE_DEBUG_B64 }}
+      HAS_KEYSTORE: ${{ secrets.KEYSTORE_DEBUG_B64 != '' && secrets.KEYSTORE_DEBUG_PASSWORD != '' && secrets.KEYSTORE_DEBUG_ALIAS != '' && secrets.KEYSTORE_DEBUG_KEY_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -50,7 +51,7 @@ jobs:
           npx cap sync android
 
       - name: Décoder la keystore
-        if: env.KEYSTORE_B64 != ''
+        if: env.HAS_KEYSTORE == 'true'
         run: echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/noor-debug.keystore"
 
       - name: Construire l'APK
@@ -61,14 +62,14 @@ jobs:
           KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_DEBUG_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          if [ -n "$KEYSTORE_B64" ]; then
+          if [ "$HAS_KEYSTORE" = "true" ]; then
             ./gradlew assembleDebug \
               -Pandroid.injected.signing.store.file="$RUNNER_TEMP/noor-debug.keystore" \
               -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
               -Pandroid.injected.signing.key.alias="$KEYSTORE_ALIAS" \
               -Pandroid.injected.signing.key.password="$KEYSTORE_KEY_PASSWORD"
           else
-            echo "::warning::Secrets absents : APK signé avec une clé de debug temporaire"
+            echo "::warning::Secrets absents ou incomplets : APK signé avec une clé de debug temporaire"
             ./gradlew assembleDebug
           fi
 
@@ -78,3 +79,4 @@ jobs:
           name: noor-quran-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+         
