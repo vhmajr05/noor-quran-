@@ -1,0 +1,7 @@
+node_modules/
+www/
+android/
+assets/
+*.keystore
+*.jks
+*.b64
